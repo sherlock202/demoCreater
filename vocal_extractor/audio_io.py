@@ -116,7 +116,9 @@ def _read_mp3(path: Path) -> tuple[np.ndarray, int]:
     except ImportError as exc:
         raise RuntimeError("MP3 の読み込みには miniaudio が必要です。") from exc
     try:
-        decoded = miniaudio.mp3_read_file_f32(str(path))
+        # miniaudio のファイル API はパスを C の fopen 向けに符号化するため、
+        # Windows では ANSI コードページ外のファイル名（例: 关于希望.mp3）を開けない。
+        decoded = miniaudio.mp3_read_f32(path.read_bytes())
     except Exception as exc:
         raise ValueError(f"MP3 を読み込めませんでした: {path}") from exc
     channels = int(decoded.nchannels)

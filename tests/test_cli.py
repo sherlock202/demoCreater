@@ -70,6 +70,20 @@ def test_cli_help_lists_formats():
     assert completed.returncode == 0
     assert "mp3" in completed.stdout
     assert "wav" in completed.stdout
+    assert "--speed" in completed.stdout
+    assert "--semitones" in completed.stdout
+
+
+def test_windowed_stdio_can_be_written(monkeypatch):
+    import sys
+
+    from vocal_extractor.separate import _ensure_stdio
+
+    monkeypatch.setattr(sys, "stdout", None)
+    monkeypatch.setattr(sys, "stderr", None)
+    assert _ensure_stdio() is False
+    sys.stdout.write("ok")
+    sys.stderr.write("ok")
 
 
 def test_cli_rejects_unknown_extension(tmp_path: Path):

@@ -15,7 +15,7 @@ def build_parser() -> argparse.ArgumentParser:
         program = Path(sys.argv[0]).name
     parser = argparse.ArgumentParser(
         prog=program,
-        description="MP3 / WAV からセンター定位のボーカルを抽出します。",
+        description="MP3 / WAV からボーカルを分離し、速度とキーを変更できます。",
     )
     parser.add_argument("input", help="入力ファイル（.mp3 または .wav）")
     parser.add_argument(
@@ -41,10 +41,25 @@ def build_parser() -> argparse.ArgumentParser:
         default=192,
         help="MP3 のビットレート（既定: 192）",
     )
+    parser.add_argument(
+        "--speed",
+        type=float,
+        default=1.0,
+        help="再生速度。1 が原速、0.8 で遅くなります。音程は変わりません。範囲は 0.5 から 2.0。",
+    )
+    parser.add_argument(
+        "--semitones",
+        type=float,
+        default=0.0,
+        help="キー変更（半音）。負の値で下げます。長さは変わりません。範囲は -12 から 12。",
+    )
     return parser
 
 
 def main(argv: list[str] | None = None) -> int:
+    import multiprocessing
+
+    multiprocessing.freeze_support()
     parser = build_parser()
     args = parser.parse_args(argv)
     try:
@@ -54,6 +69,8 @@ def main(argv: list[str] | None = None) -> int:
             instrumental_path=args.instrumental,
             output_format=args.format,
             bitrate=args.bitrate,
+            speed=args.speed,
+            semitones=args.semitones,
         )
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -64,6 +81,8 @@ def main(argv: list[str] | None = None) -> int:
         print(f"instrumental: {result.instrumental}")
     print(f"sample_rate: {result.sample_rate}")
     print(f"frames: {result.frames}")
+    print(f"speed: {args.speed}")
+    print(f"semitones: {args.semitones}")
     return 0
 
 

@@ -1,3 +1,4 @@
 numpy>=1.26
+scipy>=1.11
 miniaudio>=1.59
 lameenc>=1.7

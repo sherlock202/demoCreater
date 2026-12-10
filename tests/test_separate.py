@@ -1,4 +1,4 @@
-"""Tests for center-channel vocal extraction."""
+"""Tests for stereo vocal extraction."""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import numpy as np
 import pytest
 
 from tests.audio_factory import band_energy, sine
-from vocal_extractor.separate import extract_vocals
+from vocal_extractor.classic import extract_vocals
 
 
 def test_center_vocal_is_kept_and_side_energy_is_rejected():

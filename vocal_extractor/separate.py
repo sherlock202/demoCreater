@@ -1,102 +1,184 @@
-"""Estimate vocals from the center of a stereo mix.
+"""Separate vocals with a local Demucs model, then optionally change tempo and key.
 
-Vocals in a typical mix sit near the center. This module keeps that mid signal,
-tapers energy below about 120 Hz so centered bass stays with the accompaniment,
-and tapers energy above about 8 kHz. The instrumental estimate is the original
-mix with that vocal estimate removed.
-
-Mono input is duplicated to stereo and then run through the same band limit, so
-the result is a vocal-range emphasis rather than a true stereo split.
+The default model is Meta's htdemucs. It runs on this machine and does not call
+a remote separation API. Weights are downloaded once and reused from the local
+torch cache. Set VOCAL_EXTRACTOR_BACKEND=classic to use the signal-processing
+estimate instead.
 """
 
 from __future__ import annotations
 
+import importlib
+import io
+import os
+import sys
+
 import numpy as np
 
-HIGHPASS_HZ = 120.0
-LOWPASS_HZ = 8000.0
-_MIN_FFT_SAMPLES = 8
+SPEED_MIN = 0.5
+SPEED_MAX = 2.0
+SEMITONE_MIN = -12.0
+SEMITONE_MAX = 12.0
+
+_separator = None
 
 
-def extract_vocals(samples: np.ndarray, sample_rate: int) -> tuple[np.ndarray, np.ndarray]:
-    """Return ``(vocals, instrumental)`` as float32 arrays shaped ``(frames, 2)``."""
-    if sample_rate <= 0:
-        raise ValueError("サンプルレートは正の値である必要があります。")
+def extract_vocals(
+    samples: np.ndarray,
+    sample_rate: int,
+    *,
+    speed: float = 1.0,
+    semitones: float = 0.0,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    """Return ``(vocals, instrumental, sample_rate)``.
+
+    ``speed`` is a playback-rate multiplier: ``1`` keeps the original length and
+    ``0.8`` makes the audio longer without changing pitch. ``semitones`` shifts
+    pitch without changing length. Negative values lower the key.
+    """
+    playback = _validate_speed(speed)
+    key = _validate_semitones(semitones)
+    if _backend() == "classic":
+        from vocal_extractor.classic import extract_vocals as classic_extract
+
+        vocals, instrumental = classic_extract(samples, sample_rate)
+        output_rate = sample_rate
+    else:
+        vocals, instrumental, output_rate = _separate_with_demucs(samples, sample_rate)
+    vocals = _apply_tempo_and_key(vocals, output_rate, playback, key)
+    instrumental = _apply_tempo_and_key(instrumental, output_rate, playback, key)
+    return vocals, instrumental, output_rate
+
+
+def _backend() -> str:
+    requested = os.environ.get("VOCAL_EXTRACTOR_BACKEND", "").strip().lower()
+    if requested:
+        if requested not in {"classic", "demucs"}:
+            raise ValueError("VOCAL_EXTRACTOR_BACKEND は classic または demucs です。")
+        return requested
+    return "demucs"
+
+
+def _validate_speed(speed: float) -> float:
+    try:
+        value = float(speed)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("速度は数値で指定してください。") from exc
+    if not np.isfinite(value) or not SPEED_MIN <= value <= SPEED_MAX:
+        raise ValueError("速度は 0.5 から 2.0 の範囲で指定してください。1 が原速です。")
+    return value
+
+
+def _validate_semitones(semitones: float) -> float:
+    try:
+        value = float(semitones)
+    except (TypeError, ValueError) as exc:
+        raise ValueError("キーは半音数で指定してください。") from exc
+    if not np.isfinite(value) or not SEMITONE_MIN <= value <= SEMITONE_MAX:
+        raise ValueError("キーは -12 から 12 半音の範囲で指定してください。負の値で下がります。")
+    return value
+
+
+def _separate_with_demucs(
+    samples: np.ndarray,
+    sample_rate: int,
+) -> tuple[np.ndarray, np.ndarray, int]:
+    from vocal_extractor.classic import _as_stereo
 
     stereo = _as_stereo(samples)
     if stereo.size and not np.isfinite(stereo).all():
         raise ValueError("音声データに無効な値が含まれています。")
     if stereo.shape[0] == 0:
         empty = np.zeros((0, 2), dtype=np.float32)
-        return empty, empty
+        return empty, empty, sample_rate
 
-    left = stereo[:, 0].astype(np.float64, copy=False)
-    right = stereo[:, 1].astype(np.float64, copy=False)
-    mid = (left + right) * 0.5
-    vocals_mono = _band_limit(mid, sample_rate)
-    vocals = np.column_stack((vocals_mono, vocals_mono))
-    instrumental = np.column_stack((left - vocals_mono, right - vocals_mono))
-    return _limit_peak(vocals), _limit_peak(instrumental)
-
-
-def _as_stereo(samples: np.ndarray) -> np.ndarray:
-    audio = np.asarray(samples, dtype=np.float32)
-    if audio.ndim == 1:
-        audio = audio.reshape(-1, 1)
-    if audio.ndim != 2:
-        raise ValueError("音声データは 1 次元または 2 次元である必要があります。")
-    if audio.shape[1] == 1:
-        audio = np.repeat(audio, 2, axis=1)
-    elif audio.shape[1] > 2:
-        audio = audio[:, :2]
-    return np.ascontiguousarray(audio, dtype=np.float32)
+    separator = _load_separator()
+    torch = importlib.import_module("torch")
+    waveform = torch.from_numpy(np.ascontiguousarray(stereo.T, dtype=np.float32))
+    _origin, stems = separator.separate_tensor(waveform, int(sample_rate))
+    if "vocals" not in stems:
+        raise RuntimeError("分離モデルがボーカルを返しませんでした。")
+    vocals = _tensor_to_frames(stems["vocals"])
+    others = [stem for name, stem in stems.items() if name != "vocals"]
+    if not others:
+        instrumental = np.zeros_like(vocals)
+    else:
+        instrumental = _tensor_to_frames(sum(others))
+    if vocals.shape[0] != instrumental.shape[0]:
+        frames = min(vocals.shape[0], instrumental.shape[0])
+        vocals = vocals[:frames]
+        instrumental = instrumental[:frames]
+    return vocals, instrumental, int(separator.samplerate)
 
 
-def _band_limit(mono: np.ndarray, sample_rate: int) -> np.ndarray:
-    signal = np.asarray(mono, dtype=np.float64)
-    if signal.size < _MIN_FFT_SAMPLES:
-        return signal.astype(np.float32)
-    spectrum = np.fft.rfft(signal)
-    freqs = np.fft.rfftfreq(signal.shape[0], d=1.0 / sample_rate)
-    weights = _band_weights(freqs, sample_rate)
-    limited = np.fft.irfft(spectrum * weights, n=signal.shape[0])
-    return limited.astype(np.float32)
+def _ensure_stdio() -> bool:
+    """Windowed EXE builds have no console, so stdout and stderr are None."""
+    interactive = sys.stdout is not None and sys.stderr is not None
+    if sys.stdout is None:
+        sys.stdout = io.StringIO()
+    if sys.stderr is None:
+        sys.stderr = io.StringIO()
+    return interactive
 
 
-def _band_weights(freqs: np.ndarray, sample_rate: int) -> np.ndarray:
-    weights = np.ones(freqs.shape, dtype=np.float64)
-    nyquist = sample_rate / 2.0
-    if nyquist <= 1.0:
-        return weights
-
-    highpass = min(HIGHPASS_HZ, nyquist * 0.25)
-    if highpass > 1.0:
-        start = highpass * 0.5
-        end = min(highpass * 1.5, nyquist * 0.9)
-        if end > start:
-            weights[freqs < start] = 0.0
-            fade = (freqs >= start) & (freqs < end)
-            phase = (freqs[fade] - start) / (end - start)
-            weights[fade] = 0.5 - 0.5 * np.cos(np.pi * phase)
-
-    lowpass = min(LOWPASS_HZ, nyquist * 0.95)
-    if lowpass < nyquist:
-        start = lowpass
-        end = min(lowpass * 1.2, nyquist * 0.99)
-        if end <= start:
-            weights[freqs > start] = 0.0
-        else:
-            weights[freqs > end] = 0.0
-            fade = (freqs >= start) & (freqs <= end)
-            phase = (freqs[fade] - start) / (end - start)
-            weights[fade] *= 0.5 + 0.5 * np.cos(np.pi * phase)
-    return weights
+def _load_separator():
+    global _separator
+    if _separator is not None:
+        return _separator
+    show_progress = _ensure_stdio()
+    try:
+        demucs_api = importlib.import_module("demucs.api")
+    except ImportError as exc:
+        raise RuntimeError(
+            "ローカル分離モデルには torch と demucs が必要です。"
+            " python -m pip install -r requirements-ai.txt を実行してください。"
+        ) from exc
+    os.environ.setdefault("HF_HUB_DISABLE_SYMLINKS_WARNING", "1")
+    print(
+        "htdemucs で分離しています。CPU では曲の長さより長くかかることがあります。",
+        flush=True,
+    )
+    _separator = demucs_api.Separator(
+        model="htdemucs",
+        device="cpu",
+        shifts=0,
+        split=True,
+        progress=show_progress,
+    )
+    return _separator
 
 
-def _limit_peak(audio: np.ndarray, peak: float = 0.99) -> np.ndarray:
-    if audio.size == 0:
-        return audio.astype(np.float32)
-    maximum = float(np.max(np.abs(audio)))
-    if maximum > peak:
-        audio = audio * (peak / maximum)
-    return np.ascontiguousarray(audio, dtype=np.float32)
+def _tensor_to_frames(tensor) -> np.ndarray:
+    array = tensor.detach().cpu().float().numpy()
+    if array.ndim == 1:
+        array = array.reshape(1, -1)
+    return np.ascontiguousarray(np.swapaxes(array, 0, 1), dtype=np.float32)
+
+
+def _apply_tempo_and_key(
+    audio: np.ndarray,
+    sample_rate: int,
+    speed: float,
+    semitones: float,
+) -> np.ndarray:
+    if audio.size == 0 or (speed == 1.0 and semitones == 0.0):
+        return np.ascontiguousarray(audio, dtype=np.float32)
+    try:
+        pedalboard = importlib.import_module("pedalboard")
+    except ImportError as exc:
+        raise RuntimeError(
+            "变速とキー変更には pedalboard が必要です。"
+            " python -m pip install -r requirements-ai.txt を実行してください。"
+        ) from exc
+    channels_first = np.ascontiguousarray(np.swapaxes(audio, 0, 1), dtype=np.float32)
+    stretched = pedalboard.time_stretch(
+        channels_first,
+        float(sample_rate),
+        stretch_factor=float(speed),
+        pitch_shift_in_semitones=float(semitones),
+        preserve_formants=True,
+    )
+    rendered = np.asarray(stretched, dtype=np.float32)
+    if rendered.ndim == 1:
+        rendered = rendered.reshape(1, -1)
+    return np.ascontiguousarray(np.swapaxes(rendered, 0, 1), dtype=np.float32)

@@ -10,7 +10,7 @@ Set-Location $Root
 if (-not $SkipInstall) {
     Write-Host "Installing runtime and build dependencies..."
     python -m pip install --upgrade pip
-    python -m pip install -r requirements.txt -r requirements-build.txt
+    python -m pip install -r requirements-ai.txt -r requirements-build.txt
     if ($LASTEXITCODE -ne 0) {
         throw "pip install failed with exit code $LASTEXITCODE"
     }
@@ -23,7 +23,7 @@ if ($LASTEXITCODE -ne 0) {
 }
 
 $dist = Join-Path $Root "dist"
-$exes = @(Get-ChildItem -Path $dist -Filter "*.exe" -ErrorAction SilentlyContinue)
+$exes = @(Get-ChildItem -Path $dist -Filter "*.exe" -Recurse -ErrorAction SilentlyContinue)
 if ($exes.Count -eq 0) {
     throw "No EXE was produced in $dist"
 }

@@ -1,13 +1,22 @@
 [project]
 name = "vocal-extractor"
 version = "0.1.0"
-description = "Extract centered vocals from MP3 and WAV files."
+description = "Separate vocals locally with Demucs, then change tempo and key."
 readme = "README.md"
 requires-python = ">=3.10"
 dependencies = [
   "numpy>=1.26",
+  "scipy>=1.11",
   "miniaudio>=1.59",
   "lameenc>=1.7",
+]
+
+[project.optional-dependencies]
+ai = [
+  "torch>=2.2",
+  "torchaudio>=2.2",
+  "demucs>=4.0.1",
+  "pedalboard>=0.9.8",
 ]
 
 [project.scripts]

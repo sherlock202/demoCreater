@@ -21,12 +21,14 @@ class VocalExtractorApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("ボーカル抽出")
-        self.geometry("760x340")
-        self.minsize(680, 320)
+        self.geometry("760x430")
+        self.minsize(680, 400)
         self.input_var = tk.StringVar()
         self.output_var = tk.StringVar()
         self.instrumental_var = tk.BooleanVar(value=False)
         self.format_var = tk.StringVar(value="wav")
+        self.speed_var = tk.DoubleVar(value=100.0)
+        self.semitone_var = tk.DoubleVar(value=0.0)
         self.status_var = tk.StringVar(value="MP3 または WAV を選択してください。")
         self._busy = False
         self._build()
@@ -65,14 +67,39 @@ class VocalExtractorApp(tk.Tk):
             variable=self.instrumental_var,
         ).pack(side="left")
 
+        tuning = ttk.Frame(frame)
+        tuning.grid(row=3, column=0, columnspan=3, sticky="w", pady=(8, 4))
+        ttk.Label(tuning, text="速度 (%)").pack(side="left")
+        ttk.Spinbox(
+            tuning,
+            from_=50,
+            to=200,
+            increment=5,
+            textvariable=self.speed_var,
+            width=8,
+        ).pack(side="left", padx=(8, 18))
+        ttk.Label(tuning, text="キー (半音)").pack(side="left")
+        ttk.Spinbox(
+            tuning,
+            from_=-12,
+            to=12,
+            increment=1,
+            textvariable=self.semitone_var,
+            width=8,
+        ).pack(side="left", padx=(8, 0))
+        ttk.Label(
+            tuning,
+            text="100% が原速。キーは負の値で下がります。",
+        ).pack(side="left", padx=(16, 0))
+
         self.extract_button = ttk.Button(frame, text="ボーカルを抽出", command=self._on_extract)
-        self.extract_button.grid(row=3, column=0, columnspan=3, sticky="ew", pady=(16, 8))
+        self.extract_button.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(16, 8))
 
         self.progress = ttk.Progressbar(frame, mode="indeterminate")
-        self.progress.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        self.progress.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(0, 8))
 
         ttk.Label(frame, textvariable=self.status_var, wraplength=700, justify="left").grid(
-            row=5, column=0, columnspan=3, sticky="w", pady=(4, 0)
+            row=6, column=0, columnspan=3, sticky="w", pady=(4, 0)
         )
         self.bind("<Return>", lambda _event: self._on_extract())
 
@@ -110,13 +137,19 @@ class VocalExtractorApp(tk.Tk):
             self.output_var.set(output)
         output_path = Path(output).with_suffix(f".{self.format_var.get()}")
         self.output_var.set(str(output_path))
+        try:
+            speed = float(self.speed_var.get()) / 100.0
+            semitones = float(self.semitone_var.get())
+        except (tk.TclError, ValueError):
+            self.status_var.set("速度とキーは数値で指定してください。")
+            return
         instrumental = default_instrumental_path(output_path) if self.instrumental_var.get() else None
         output_format = self.format_var.get()
         self._set_busy(True)
-        self.status_var.set("抽出しています...")
+        self.status_var.set("ローカルモデルで分離しています。CPU では数分かかることがあります。")
         worker = threading.Thread(
             target=self._extract_worker,
-            args=(source, output_path, instrumental, output_format),
+            args=(source, output_path, instrumental, output_format, speed, semitones),
             daemon=True,
         )
         worker.start()
@@ -127,6 +160,8 @@ class VocalExtractorApp(tk.Tk):
         output_path: Path,
         instrumental: Path | None,
         output_format: str,
+        speed: float,
+        semitones: float,
     ) -> None:
         try:
             result = extract_file(
@@ -134,6 +169,8 @@ class VocalExtractorApp(tk.Tk):
                 output_path,
                 instrumental_path=instrumental,
                 output_format=output_format,
+                speed=speed,
+                semitones=semitones,
             )
         except Exception as exc:
             message = str(exc)
@@ -165,6 +202,12 @@ class VocalExtractorApp(tk.Tk):
 
 
 def main() -> int:
+    import multiprocessing
+
+    from vocal_extractor.separate import _ensure_stdio
+
+    multiprocessing.freeze_support()
+    _ensure_stdio()
     app = VocalExtractorApp()
     app.mainloop()
     return 0

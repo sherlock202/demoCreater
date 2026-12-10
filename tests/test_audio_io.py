@@ -26,6 +26,20 @@ def test_wav_roundtrip(tmp_path: Path):
     assert np.max(np.abs(loaded - audio)) < 2e-4
 
 
+def test_mp3_with_non_ascii_filename(tmp_path: Path):
+    sample_rate = 44100
+    tone = sine(sample_rate, 440.0, seconds=0.3, amplitude=0.4)
+    stereo = np.column_stack((tone, tone))
+    path = tmp_path / "关于希望.mp3"
+
+    write_audio(path, stereo, sample_rate, bitrate=128)
+    loaded, loaded_rate = read_audio(path)
+
+    assert loaded_rate == sample_rate
+    assert loaded.shape[1] == 2
+    assert float(np.sqrt(np.mean(np.square(loaded)))) > 0.05
+
+
 def test_mp3_roundtrip_keeps_energy_and_rate(tmp_path: Path):
     sample_rate = 44100
     tone = sine(sample_rate, 440.0, seconds=1.0, amplitude=0.4)

@@ -26,13 +26,20 @@ def extract_file(
     instrumental_path: str | Path | None = None,
     output_format: str | None = None,
     bitrate: int = 192,
+    speed: float = 1.0,
+    semitones: float = 0.0,
 ) -> ExtractResult:
     """Extract vocals from ``input_path`` and write them to disk."""
     source = Path(input_path)
     samples, sample_rate = read_audio(source)
-    vocals, instrumental = extract_vocals(samples, sample_rate)
+    vocals, instrumental, output_rate = extract_vocals(
+        samples,
+        sample_rate,
+        speed=speed,
+        semitones=semitones,
+    )
     vocal_target = resolve_output_path(source, output_path, output_format, role="vocals")
-    write_audio(vocal_target, vocals, sample_rate, bitrate=bitrate)
+    write_audio(vocal_target, vocals, output_rate, bitrate=bitrate)
 
     instrumental_target: Path | None = None
     if instrumental_path is not None:
@@ -51,12 +58,12 @@ def extract_file(
                 output_format or vocal_target.suffix.lstrip(".").lower(),
                 role="instrumental",
             )
-        write_audio(instrumental_target, instrumental, sample_rate, bitrate=bitrate)
+        write_audio(instrumental_target, instrumental, output_rate, bitrate=bitrate)
 
     return ExtractResult(
         vocals=vocal_target,
         instrumental=instrumental_target,
-        sample_rate=sample_rate,
+        sample_rate=output_rate,
         frames=int(vocals.shape[0]),
     )
 
