@@ -176,15 +176,17 @@ class VocalExtractorApp(tk.Tk):
             message = str(exc)
             self.after(0, lambda: self._finish_error(message))
             return
-        self.after(0, lambda: self._finish_ok(result.vocals, result.instrumental))
+        self.after(0, lambda: self._finish_ok(result.vocal_parts, result.instrumental_parts))
 
-    def _finish_ok(self, vocals: Path, instrumental: Path | None) -> None:
+    def _finish_ok(self, vocals: tuple[Path, ...], instrumental: tuple[Path, ...]) -> None:
         self._set_busy(False)
-        if instrumental is None:
-            message = f"ボーカルを保存しました: {vocals}"
+        vocal_lines = "\n".join(str(path) for path in vocals)
+        if instrumental:
+            instrumental_lines = "\n".join(str(path) for path in instrumental)
+            message = f"ボーカルを {len(vocals)} 個に保存しました:\n{vocal_lines}\n伴奏:\n{instrumental_lines}"
         else:
-            message = f"ボーカルを保存しました: {vocals}\n伴奏の推定を保存しました: {instrumental}"
-        self.status_var.set(message.replace("\n", " "))
+            message = f"ボーカルを {len(vocals)} 個に保存しました:\n{vocal_lines}"
+        self.status_var.set(" ".join(message.splitlines()))
         messagebox.showinfo("完了", message)
 
     def _finish_error(self, message: str) -> None:

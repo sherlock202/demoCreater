@@ -47,6 +47,9 @@ def extract_vocals(
         vocals, instrumental, output_rate = _separate_with_demucs(samples, sample_rate)
     vocals = _apply_tempo_and_key(vocals, output_rate, playback, key)
     instrumental = _apply_tempo_and_key(instrumental, output_rate, playback, key)
+    from vocal_extractor.trim import trim_until_vocals
+
+    vocals, instrumental = trim_until_vocals(vocals, instrumental, output_rate)
     return vocals, instrumental, output_rate
 
 

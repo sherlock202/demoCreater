@@ -76,9 +76,11 @@ def main(argv: list[str] | None = None) -> int:
         print(f"error: {exc}", file=sys.stderr)
         return 1
 
-    print(f"vocals: {result.vocals}")
-    if result.instrumental is not None:
-        print(f"instrumental: {result.instrumental}")
+    print(f"parts: {len(result.vocal_parts)}")
+    for path in result.vocal_parts:
+        print(f"vocals: {path}")
+    for path in result.instrumental_parts:
+        print(f"instrumental: {path}")
     print(f"sample_rate: {result.sample_rate}")
     print(f"frames: {result.frames}")
     print(f"speed: {args.speed}")
