@@ -1,0 +1,71 @@
+"""Command-line interface for vocal extraction."""
+
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+from vocal_extractor.pipeline import extract_file
+
+
+def build_parser() -> argparse.ArgumentParser:
+    program = "vocal-extractor"
+    if getattr(sys, "frozen", False):
+        program = Path(sys.argv[0]).name
+    parser = argparse.ArgumentParser(
+        prog=program,
+        description="MP3 / WAV からセンター定位のボーカルを抽出します。",
+    )
+    parser.add_argument("input", help="入力ファイル（.mp3 または .wav）")
+    parser.add_argument(
+        "-o",
+        "--output",
+        help="ボーカルの出力先。省略時は <入力名>_vocals.wav",
+    )
+    parser.add_argument(
+        "--instrumental",
+        nargs="?",
+        const="",
+        default=None,
+        help="伴奏の推定も書き出します。パスを省略すると <入力名>_instrumental.<ext> になります。",
+    )
+    parser.add_argument(
+        "--format",
+        choices=("wav", "mp3"),
+        help="出力形式。省略時は出力パスの拡張子、それも無ければ wav",
+    )
+    parser.add_argument(
+        "--bitrate",
+        type=int,
+        default=192,
+        help="MP3 のビットレート（既定: 192）",
+    )
+    return parser
+
+
+def main(argv: list[str] | None = None) -> int:
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    try:
+        result = extract_file(
+            args.input,
+            args.output,
+            instrumental_path=args.instrumental,
+            output_format=args.format,
+            bitrate=args.bitrate,
+        )
+    except (OSError, ValueError, RuntimeError) as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+    print(f"vocals: {result.vocals}")
+    if result.instrumental is not None:
+        print(f"instrumental: {result.instrumental}")
+    print(f"sample_rate: {result.sample_rate}")
+    print(f"frames: {result.frames}")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

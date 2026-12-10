@@ -1,0 +1,51 @@
+"""Tests for file-level extraction."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import numpy as np
+
+from tests.audio_factory import band_energy, sine
+from vocal_extractor.audio_io import read_audio, write_audio
+from vocal_extractor.pipeline import default_instrumental_path, extract_file
+
+
+def test_extract_file_writes_default_vocal_wav(tmp_path: Path):
+    sample_rate = 16000
+    vocal = sine(sample_rate, 440.0, seconds=0.6, amplitude=0.5)
+    side = sine(sample_rate, 2000.0, seconds=0.6, amplitude=0.5)
+    source = tmp_path / "song.wav"
+    write_audio(source, np.column_stack((vocal + side, vocal - side)), sample_rate)
+
+    result = extract_file(source)
+
+    assert result.vocals == tmp_path / "song_vocals.wav"
+    assert result.instrumental is None
+    assert result.sample_rate == sample_rate
+    assert result.vocals.is_file()
+    loaded, loaded_rate = read_audio(result.vocals)
+    assert loaded_rate == sample_rate
+    assert band_energy(loaded[:, 0], loaded_rate, 440.0) > band_energy(loaded[:, 0], loaded_rate, 2000.0) * 10
+
+
+def test_extract_file_can_write_mp3_and_instrumental(tmp_path: Path):
+    sample_rate = 44100
+    vocal = sine(sample_rate, 440.0, seconds=1.0, amplitude=0.4)
+    side = sine(sample_rate, 2000.0, seconds=1.0, amplitude=0.4)
+    source = tmp_path / "song.wav"
+    write_audio(source, np.column_stack((vocal + side, vocal - side)), sample_rate)
+    vocal_out = tmp_path / "lead.mp3"
+    instrumental_out = tmp_path / "band.mp3"
+
+    result = extract_file(source, vocal_out, instrumental_path=instrumental_out, output_format="mp3")
+
+    assert result.vocals == vocal_out
+    assert result.instrumental == instrumental_out
+    assert vocal_out.stat().st_size > 100
+    assert instrumental_out.stat().st_size > 100
+
+
+def test_default_instrumental_name_strips_vocals_suffix():
+    assert default_instrumental_path("song_vocals.wav") == Path("song_instrumental.wav")
+    assert default_instrumental_path("mix.mp3") == Path("mix_instrumental.mp3")

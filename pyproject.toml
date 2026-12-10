@@ -1,0 +1,17 @@
+[project]
+name = "vocal-extractor"
+version = "0.1.0"
+description = "Extract centered vocals from MP3 and WAV files."
+readme = "README.md"
+requires-python = ">=3.10"
+dependencies = [
+  "numpy>=1.26",
+  "miniaudio>=1.59",
+  "lameenc>=1.7",
+]
+
+[project.scripts]
+vocal-extractor = "vocal_extractor.cli:main"
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
