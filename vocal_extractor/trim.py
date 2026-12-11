@@ -21,6 +21,7 @@ _MIN_PHRASE_SECONDS = 0.45
 _PHRASE_TARGET_SECONDS = 3.2
 _PHRASE_MAX_SECONDS = 6.2
 _OUTRO_KEEP_SECONDS = 1.5
+_MIN_SLICE_SECONDS = 10.0
 
 
 def trim_until_vocals(
@@ -57,8 +58,9 @@ def vocal_slice_ranges(vocals: np.ndarray, sample_rate: int) -> list[tuple[int, 
     """Split the vocal into numbered pieces of four sung lines.
 
     A line is singing between breaths. Four lines become one file. A pause
-    longer than one second also starts a new piece, so a long break is not
-    glued into the middle of a file. One piece keeps the whole buffer.
+    longer than one second also starts a new piece. A piece shorter than ten
+    seconds is joined to the following piece, and a short final piece is
+    joined to the one before it. One piece keeps the whole buffer.
     """
     length = int(vocals.shape[0]) if getattr(vocals, "ndim", 0) else 0
     if length <= 0 or sample_rate <= 0:
@@ -91,7 +93,8 @@ def vocal_slice_ranges(vocals: np.ndarray, sample_rate: int) -> list[tuple[int, 
             groups.append(phrases[index : index + _PHRASES_PER_SLICE])
     if len(groups) <= 1:
         return [(0, length)]
-    return _groups_to_sample_ranges(groups, hop, sample_rate, length)
+    ranges = _groups_to_sample_ranges(groups, hop, sample_rate, length)
+    return _merge_short_slices(ranges, sample_rate)
 
 
 def _vocal_levels(vocals: np.ndarray, sample_rate: int) -> tuple[np.ndarray, int] | tuple[None, int]:
@@ -306,3 +309,26 @@ def _groups_to_sample_ranges(
         if sample_end > sample_start:
             ranges.append((sample_start, sample_end))
     return ranges or [(0, length)]
+
+
+def _merge_short_slices(
+    ranges: list[tuple[int, int]],
+    sample_rate: int,
+) -> list[tuple[int, int]]:
+    """Join a piece under ten seconds to the following piece."""
+    minimum = int(_MIN_SLICE_SECONDS * sample_rate)
+    if len(ranges) <= 1:
+        return ranges
+    merged: list[tuple[int, int]] = []
+    start, end = ranges[0]
+    for next_start, next_end in ranges[1:]:
+        if end - start < minimum:
+            end = next_end
+        else:
+            merged.append((start, end))
+            start, end = next_start, next_end
+    merged.append((start, end))
+    if len(merged) >= 2 and merged[-1][1] - merged[-1][0] < minimum:
+        merged[-2] = (merged[-2][0], merged[-1][1])
+        merged.pop()
+    return merged

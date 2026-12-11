@@ -21,14 +21,15 @@ class VocalExtractorApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
         self.title("ボーカル抽出")
-        self.geometry("760x430")
-        self.minsize(680, 400)
+        self.geometry("760x470")
+        self.minsize(680, 430)
         self.input_var = tk.StringVar()
         self.output_var = tk.StringVar()
         self.instrumental_var = tk.BooleanVar(value=False)
         self.format_var = tk.StringVar(value="wav")
         self.speed_var = tk.DoubleVar(value=100.0)
         self.semitone_var = tk.DoubleVar(value=0.0)
+        self.male_var = tk.BooleanVar(value=False)
         self.status_var = tk.StringVar(value="MP3 または WAV を選択してください。")
         self._busy = False
         self._build()
@@ -92,14 +93,20 @@ class VocalExtractorApp(tk.Tk):
             text="100% が原速。キーは負の値で下がります。",
         ).pack(side="left", padx=(16, 0))
 
+        ttk.Checkbutton(
+            frame,
+            text="女声を男声にする（音程はキーのまま、声の響きだけを変える）",
+            variable=self.male_var,
+        ).grid(row=4, column=0, columnspan=3, sticky="w", pady=(4, 0))
+
         self.extract_button = ttk.Button(frame, text="ボーカルを抽出", command=self._on_extract)
-        self.extract_button.grid(row=4, column=0, columnspan=3, sticky="ew", pady=(16, 8))
+        self.extract_button.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(16, 8))
 
         self.progress = ttk.Progressbar(frame, mode="indeterminate")
-        self.progress.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(0, 8))
+        self.progress.grid(row=6, column=0, columnspan=3, sticky="ew", pady=(0, 8))
 
         ttk.Label(frame, textvariable=self.status_var, wraplength=700, justify="left").grid(
-            row=6, column=0, columnspan=3, sticky="w", pady=(4, 0)
+            row=7, column=0, columnspan=3, sticky="w", pady=(4, 0)
         )
         self.bind("<Return>", lambda _event: self._on_extract())
 
@@ -149,7 +156,7 @@ class VocalExtractorApp(tk.Tk):
         self.status_var.set("ローカルモデルで分離しています。CPU では数分かかることがあります。")
         worker = threading.Thread(
             target=self._extract_worker,
-            args=(source, output_path, instrumental, output_format, speed, semitones),
+            args=(source, output_path, instrumental, output_format, speed, semitones, self.male_var.get()),
             daemon=True,
         )
         worker.start()
@@ -162,6 +169,7 @@ class VocalExtractorApp(tk.Tk):
         output_format: str,
         speed: float,
         semitones: float,
+        male_voice: bool,
     ) -> None:
         try:
             result = extract_file(
@@ -171,21 +179,39 @@ class VocalExtractorApp(tk.Tk):
                 output_format=output_format,
                 speed=speed,
                 semitones=semitones,
+                male_voice=male_voice,
             )
         except Exception as exc:
             message = str(exc)
             self.after(0, lambda: self._finish_error(message))
             return
-        self.after(0, lambda: self._finish_ok(result.vocal_parts, result.instrumental_parts))
+        self.after(
+            0,
+            lambda: self._finish_ok(
+                result.vocal_parts,
+                result.instrumental_parts,
+                result.vocals_joined,
+                result.instrumental_joined,
+            ),
+        )
 
-    def _finish_ok(self, vocals: tuple[Path, ...], instrumental: tuple[Path, ...]) -> None:
+    def _finish_ok(
+        self,
+        vocals: tuple[Path, ...],
+        instrumental: tuple[Path, ...],
+        vocals_joined: Path | None,
+        instrumental_joined: Path | None,
+    ) -> None:
         self._set_busy(False)
         vocal_lines = "\n".join(str(path) for path in vocals)
+        message = f"ボーカルを {len(vocals)} 個に保存しました:\n{vocal_lines}"
+        if vocals_joined is not None:
+            message += f"\nつないだファイル:\n{vocals_joined}"
         if instrumental:
             instrumental_lines = "\n".join(str(path) for path in instrumental)
-            message = f"ボーカルを {len(vocals)} 個に保存しました:\n{vocal_lines}\n伴奏:\n{instrumental_lines}"
-        else:
-            message = f"ボーカルを {len(vocals)} 個に保存しました:\n{vocal_lines}"
+            message += f"\n伴奏:\n{instrumental_lines}"
+        if instrumental_joined is not None:
+            message += f"\nつないだ伴奏:\n{instrumental_joined}"
         self.status_var.set(" ".join(message.splitlines()))
         messagebox.showinfo("完了", message)
 

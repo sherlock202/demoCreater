@@ -8,7 +8,7 @@ import numpy as np
 
 from tests.audio_factory import band_energy, sine
 from vocal_extractor.audio_io import read_audio, write_audio
-from vocal_extractor.pipeline import default_instrumental_path, extract_file
+from vocal_extractor.pipeline import default_instrumental_path, extract_file, join_segments
 
 
 def test_extract_file_writes_default_vocal_wav(tmp_path: Path):
@@ -49,3 +49,17 @@ def test_extract_file_can_write_mp3_and_instrumental(tmp_path: Path):
 def test_default_instrumental_name_strips_vocals_suffix():
     assert default_instrumental_path("song_vocals.wav") == Path("song_instrumental.wav")
     assert default_instrumental_path("mix.mp3") == Path("mix_instrumental.mp3")
+
+
+def test_join_segments_crossfades_the_boundary():
+    sample_rate = 16000
+    first = np.ones((sample_rate, 1), dtype=np.float32)
+    second = np.full((sample_rate, 1), 0.25, dtype=np.float32)
+
+    joined = join_segments([first, second], sample_rate)
+
+    fade = int(0.05 * sample_rate)
+    assert joined.shape == (2 * sample_rate - fade, 1)
+    assert joined[sample_rate - fade - 1, 0] == 1
+    assert 0.25 < float(joined[sample_rate - fade // 2, 0]) < 1
+    assert joined[-1, 0] == 0.25

@@ -15,7 +15,7 @@ def build_parser() -> argparse.ArgumentParser:
         program = Path(sys.argv[0]).name
     parser = argparse.ArgumentParser(
         prog=program,
-        description="MP3 / WAV からボーカルを分離し、速度とキーを変更できます。",
+        description="MP3 / WAV からボーカルを分離し、速度、キー、音色を変更できます。",
     )
     parser.add_argument("input", help="入力ファイル（.mp3 または .wav）")
     parser.add_argument(
@@ -48,6 +48,11 @@ def build_parser() -> argparse.ArgumentParser:
         help="再生速度。1 が原速、0.8 で遅くなります。音程は変わりません。範囲は 0.5 から 2.0。",
     )
     parser.add_argument(
+        "--male",
+        action="store_true",
+        help="ボーカルの音色を男声にします。音程は --semitones のまま、伴奏の音色は変えません。",
+    )
+    parser.add_argument(
         "--semitones",
         type=float,
         default=0.0,
@@ -71,6 +76,7 @@ def main(argv: list[str] | None = None) -> int:
             bitrate=args.bitrate,
             speed=args.speed,
             semitones=args.semitones,
+            male_voice=args.male,
         )
     except (OSError, ValueError, RuntimeError) as exc:
         print(f"error: {exc}", file=sys.stderr)
@@ -81,10 +87,15 @@ def main(argv: list[str] | None = None) -> int:
         print(f"vocals: {path}")
     for path in result.instrumental_parts:
         print(f"instrumental: {path}")
+    if result.vocals_joined is not None:
+        print(f"vocals_joined: {result.vocals_joined}")
+    if result.instrumental_joined is not None:
+        print(f"instrumental_joined: {result.instrumental_joined}")
     print(f"sample_rate: {result.sample_rate}")
     print(f"frames: {result.frames}")
     print(f"speed: {args.speed}")
     print(f"semitones: {args.semitones}")
+    print(f"timbre: {'male' if args.male else 'original'}")
     return 0
 
 

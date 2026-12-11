@@ -14,6 +14,7 @@ def test_gui_builds_and_exposes_controls():
         assert app.format_var.get() == "wav"
         assert app.speed_var.get() == 100.0
         assert app.semitone_var.get() == 0.0
+        assert app.male_var.get() is False
         assert app.instrumental_var.get() is False
         assert app.input_var.get() == ""
         suggested = app._suggested_output(r"C:\music\demo.mp3")

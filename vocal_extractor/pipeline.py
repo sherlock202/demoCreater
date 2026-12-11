@@ -12,14 +12,17 @@ from vocal_extractor.separate import extract_vocals
 from vocal_extractor.trim import vocal_slice_ranges
 
 SUPPORTED_FORMATS = ("wav", "mp3")
+_JOIN_CROSSFADE_SECONDS = 0.05
 
 
 @dataclass(frozen=True)
 class ExtractResult:
     vocals: Path
     vocal_parts: tuple[Path, ...]
+    vocals_joined: Path | None
     instrumental: Path | None
     instrumental_parts: tuple[Path, ...]
+    instrumental_joined: Path | None
     sample_rate: int
     frames: int
 
@@ -33,6 +36,7 @@ def extract_file(
     bitrate: int = 192,
     speed: float = 1.0,
     semitones: float = 0.0,
+    male_voice: bool = False,
 ) -> ExtractResult:
     """Extract vocals from ``input_path`` and write them to disk."""
     source = Path(input_path)
@@ -42,6 +46,7 @@ def extract_file(
         sample_rate,
         speed=speed,
         semitones=semitones,
+        male_voice=male_voice,
     )
     vocal_target = resolve_output_path(source, output_path, output_format, role="vocals")
     instrumental_target = _instrumental_target(
@@ -51,10 +56,11 @@ def extract_file(
         output_format,
     )
     ranges = vocal_slice_ranges(vocals, output_rate)
-    vocal_parts = _write_slices(vocal_target, vocals, ranges, output_rate, bitrate)
+    vocal_parts, vocals_joined = _write_slices(vocal_target, vocals, ranges, output_rate, bitrate)
     instrumental_parts: tuple[Path, ...] = ()
+    instrumental_joined: Path | None = None
     if instrumental_target is not None:
-        instrumental_parts = _write_slices(
+        instrumental_parts, instrumental_joined = _write_slices(
             instrumental_target,
             instrumental,
             ranges,
@@ -65,8 +71,10 @@ def extract_file(
     return ExtractResult(
         vocals=vocal_parts[0],
         vocal_parts=vocal_parts,
+        vocals_joined=vocals_joined,
         instrumental=instrumental_parts[0] if instrumental_parts else None,
         instrumental_parts=instrumental_parts,
+        instrumental_joined=instrumental_joined,
         sample_rate=output_rate,
         frames=sum(end - start for start, end in ranges),
     )
@@ -97,18 +105,52 @@ def _write_slices(
     ranges: list[tuple[int, int]],
     sample_rate: int,
     bitrate: int,
-) -> tuple[Path, ...]:
+) -> tuple[tuple[Path, ...], Path | None]:
     if not ranges:
         ranges = [(0, audio.shape[0])]
     written: list[Path] = []
+    clips: list[np.ndarray] = []
     count = len(ranges)
     for index, (start, end) in enumerate(ranges, start=1):
         target = numbered_output_path(base, index, count)
         clip_end = min(end, audio.shape[0])
         clip_start = min(start, clip_end)
-        write_audio(target, audio[clip_start:clip_end], sample_rate, bitrate=bitrate)
+        clip = audio[clip_start:clip_end]
+        write_audio(target, clip, sample_rate, bitrate=bitrate)
         written.append(target)
-    return tuple(written)
+        clips.append(clip)
+    joined_path: Path | None = None
+    if len(clips) > 1:
+        joined_path = joined_output_path(base)
+        write_audio(joined_path, join_segments(clips, sample_rate), sample_rate, bitrate=bitrate)
+    return tuple(written), joined_path
+
+
+def join_segments(segments: list[np.ndarray], sample_rate: int) -> np.ndarray:
+    """Concatenate slices with a short crossfade so the joins do not click."""
+    if not segments:
+        return np.zeros((0, 1), dtype=np.float32)
+    fade = max(0, int(_JOIN_CROSSFADE_SECONDS * sample_rate))
+    joined = np.asarray(segments[0], dtype=np.float32)
+    if joined.ndim == 1:
+        joined = joined[:, None]
+    for segment in segments[1:]:
+        nxt = np.asarray(segment, dtype=np.float32)
+        if nxt.ndim == 1:
+            nxt = nxt[:, None]
+        overlap = min(fade, joined.shape[0] // 2, nxt.shape[0] // 2)
+        if overlap <= 0:
+            joined = np.concatenate((joined, nxt), axis=0)
+            continue
+        ramp = np.linspace(0.0, 1.0, overlap, dtype=np.float32)[:, None]
+        boundary = joined[-overlap:] * (1.0 - ramp) + nxt[:overlap] * ramp
+        joined = np.concatenate((joined[:-overlap], boundary, nxt[overlap:]), axis=0)
+    return joined
+
+
+def joined_output_path(base: Path) -> Path:
+    """Path for the file that stitches every numbered slice back together."""
+    return base.with_name(f"{base.stem}_joined{base.suffix}")
 
 
 def numbered_output_path(base: Path, index: int, count: int) -> Path:

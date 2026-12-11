@@ -40,35 +40,51 @@ def test_four_sung_lines_stay_one_file():
     assert vocal_slice_ranges(vocals, sample_rate) == [(0, vocals.shape[0])]
 
 
-def test_five_sung_lines_split_after_four():
-    vocals, sample_rate = _phrase_vocals(5)
-    ranges = vocal_slice_ranges(vocals, sample_rate)
-    assert len(ranges) == 2
-    assert ranges[0][0] == 0
-    assert ranges[1][1] == vocals.shape[0]
-    fourth_end = 4 * int(0.9 * sample_rate) + 3 * int(0.45 * sample_rate)
-    assert ranges[0][1] < fourth_end + int(0.5 * sample_rate)
-    assert ranges[1][0] > fourth_end - int(0.3 * sample_rate)
+def test_trailing_line_shorter_than_ten_seconds_joins_the_previous():
+    vocals, sample_rate = _phrase_vocals(5, tone=2.6, gap=0.45)
+    assert vocal_slice_ranges(vocals, sample_rate) == [(0, vocals.shape[0])]
 
 
 def test_eight_sung_lines_make_two_files():
-    vocals, sample_rate = _phrase_vocals(8)
-    assert len(vocal_slice_ranges(vocals, sample_rate)) == 2
+    vocals, sample_rate = _phrase_vocals(8, tone=2.6, gap=0.45)
+    ranges = vocal_slice_ranges(vocals, sample_rate)
+    assert len(ranges) == 2
+    assert all(end - start >= int(10 * sample_rate) for start, end in ranges)
+
+
+def test_slice_shorter_than_ten_seconds_joins_the_next():
+    sample_rate = 16000
+    parts: list[np.ndarray] = []
+    for seconds in (6.0, 6.0, 12.0):
+        if parts:
+            parts.append(np.zeros(int(1.4 * sample_rate), dtype=np.float32))
+        parts.append(sine(sample_rate, 440.0, seconds=seconds, amplitude=0.5))
+    vocals = np.column_stack((np.concatenate(parts),) * 2)
+
+    ranges = vocal_slice_ranges(vocals, sample_rate)
+
+    assert len(ranges) == 2
+    assert ranges[0][0] == 0
+    assert all(end - start >= int(10 * sample_rate) for start, end in ranges)
+    assert ranges[0][1] > int(12.5 * sample_rate)
+    assert ranges[1][0] >= int(14.0 * sample_rate)
 
 
 def test_gap_longer_than_one_second_splits():
     sample_rate = 16000
-    first = sine(sample_rate, 440.0, seconds=0.8, amplitude=0.5)
+    first = sine(sample_rate, 440.0, seconds=11.0, amplitude=0.5)
     gap = np.zeros(int(1.4 * sample_rate), dtype=np.float32)
-    second = sine(sample_rate, 440.0, seconds=0.8, amplitude=0.5)
+    second = sine(sample_rate, 440.0, seconds=11.0, amplitude=0.5)
     vocals = np.column_stack((np.concatenate((first, gap, second)),) * 2)
 
     ranges = vocal_slice_ranges(vocals, sample_rate)
 
     assert len(ranges) == 2
     assert ranges[0][0] == 0
-    assert ranges[0][1] < first.shape[0] + int(0.5 * sample_rate)
-    assert ranges[1][0] > first.shape[0] + int(0.8 * sample_rate)
+    assert ranges[1][1] == vocals.shape[0]
+    assert ranges[0][1] <= first.shape[0] + gap.shape[0]
+    assert ranges[1][0] >= first.shape[0]
+    assert all(end - start >= int(10 * sample_rate) for start, end in ranges)
 
 
 def test_gap_of_one_second_stays_one_file():
