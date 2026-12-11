@@ -37,6 +37,7 @@ def extract_file(
     speed: float = 1.0,
     semitones: float = 0.0,
     male_voice: bool = False,
+    perfect_upload: bool = True,
 ) -> ExtractResult:
     """Extract vocals from ``input_path`` and write them to disk."""
     source = Path(input_path)
@@ -56,16 +57,24 @@ def extract_file(
         output_format,
     )
     ranges = vocal_slice_ranges(vocals, output_rate)
-    vocal_parts, vocals_joined = _write_slices(vocal_target, vocals, ranges, output_rate, bitrate)
+    vocal_parts, vocals_joined = _write_outputs(
+        vocal_target,
+        vocals,
+        ranges,
+        output_rate,
+        bitrate,
+        perfect_upload=perfect_upload,
+    )
     instrumental_parts: tuple[Path, ...] = ()
     instrumental_joined: Path | None = None
     if instrumental_target is not None:
-        instrumental_parts, instrumental_joined = _write_slices(
+        instrumental_parts, instrumental_joined = _write_outputs(
             instrumental_target,
             instrumental,
             ranges,
             output_rate,
             bitrate,
+            perfect_upload=perfect_upload,
         )
 
     return ExtractResult(
@@ -78,6 +87,45 @@ def extract_file(
         sample_rate=output_rate,
         frames=sum(end - start for start, end in ranges),
     )
+
+
+def _write_outputs(
+    base: Path,
+    audio: np.ndarray,
+    ranges: list[tuple[int, int]],
+    sample_rate: int,
+    bitrate: int,
+    *,
+    perfect_upload: bool,
+) -> tuple[tuple[Path, ...], Path | None]:
+    if perfect_upload:
+        return _write_perfect_upload(base, audio, ranges, sample_rate, bitrate)
+    return _write_slices(base, audio, ranges, sample_rate, bitrate)
+
+
+def _write_perfect_upload(
+    base: Path,
+    audio: np.ndarray,
+    ranges: list[tuple[int, int]],
+    sample_rate: int,
+    bitrate: int,
+) -> tuple[tuple[Path, ...], Path | None]:
+    """Write one upload-ready file by rejoining detected slices in order."""
+    if not ranges:
+        ranges = [(0, audio.shape[0])]
+    clips: list[np.ndarray] = []
+    for start, end in ranges:
+        clip_end = min(end, audio.shape[0])
+        clip_start = min(start, clip_end)
+        clip = audio[clip_start:clip_end]
+        if clip.shape[0] > 0:
+            clips.append(np.asarray(clip, dtype=np.float32))
+    if not clips:
+        channels = audio.shape[1] if audio.ndim == 2 else 1
+        clips = [np.zeros((0, channels), dtype=np.float32)]
+    merged = clips[0] if len(clips) == 1 else join_segments(clips, sample_rate)
+    write_audio(base, merged, sample_rate, bitrate=bitrate)
+    return (base,), None
 
 
 def _instrumental_target(

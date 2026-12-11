@@ -20,7 +20,7 @@ AUDIO_FILETYPES = [
 class VocalExtractorApp(tk.Tk):
     def __init__(self) -> None:
         super().__init__()
-        self.title("ボーカル抽出")
+        self.title("完美アップロード用ボーカル作成")
         self.geometry("760x470")
         self.minsize(680, 430)
         self.input_var = tk.StringVar()
@@ -99,7 +99,7 @@ class VocalExtractorApp(tk.Tk):
             variable=self.male_var,
         ).grid(row=4, column=0, columnspan=3, sticky="w", pady=(4, 0))
 
-        self.extract_button = ttk.Button(frame, text="ボーカルを抽出", command=self._on_extract)
+        self.extract_button = ttk.Button(frame, text="完美アップロード用に書き出す", command=self._on_extract)
         self.extract_button.grid(row=5, column=0, columnspan=3, sticky="ew", pady=(16, 8))
 
         self.progress = ttk.Progressbar(frame, mode="indeterminate")
@@ -153,7 +153,7 @@ class VocalExtractorApp(tk.Tk):
         instrumental = default_instrumental_path(output_path) if self.instrumental_var.get() else None
         output_format = self.format_var.get()
         self._set_busy(True)
-        self.status_var.set("ローカルモデルで分離しています。CPU では数分かかることがあります。")
+        self.status_var.set("完美アップロード向けに処理しています。CPU では数分かかることがあります。")
         worker = threading.Thread(
             target=self._extract_worker,
             args=(source, output_path, instrumental, output_format, speed, semitones, self.male_var.get()),
@@ -203,13 +203,12 @@ class VocalExtractorApp(tk.Tk):
         instrumental_joined: Path | None,
     ) -> None:
         self._set_busy(False)
-        vocal_lines = "\n".join(str(path) for path in vocals)
-        message = f"ボーカルを {len(vocals)} 個に保存しました:\n{vocal_lines}"
+        vocal_output = vocals[0]
+        message = f"完美アップロード用ボーカルを保存しました:\n{vocal_output}"
         if vocals_joined is not None:
             message += f"\nつないだファイル:\n{vocals_joined}"
         if instrumental:
-            instrumental_lines = "\n".join(str(path) for path in instrumental)
-            message += f"\n伴奏:\n{instrumental_lines}"
+            message += f"\n伴奏:\n{instrumental[0]}"
         if instrumental_joined is not None:
             message += f"\nつないだ伴奏:\n{instrumental_joined}"
         self.status_var.set(" ".join(message.splitlines()))

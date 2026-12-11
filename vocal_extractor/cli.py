@@ -15,7 +15,7 @@ def build_parser() -> argparse.ArgumentParser:
         program = Path(sys.argv[0]).name
     parser = argparse.ArgumentParser(
         prog=program,
-        description="MP3 / WAV からボーカルを分離し、速度、キー、音色を変更できます。",
+        description="MP3 / WAV からボーカルを分離し、完美アップロード向けに1本へ整形します。",
     )
     parser.add_argument("input", help="入力ファイル（.mp3 または .wav）")
     parser.add_argument(
@@ -96,6 +96,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"speed: {args.speed}")
     print(f"semitones: {args.semitones}")
     print(f"timbre: {'male' if args.male else 'original'}")
+    print("upload_mode: perfect")
     return 0
 
 

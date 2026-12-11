@@ -63,3 +63,25 @@ def test_join_segments_crossfades_the_boundary():
     assert joined[sample_rate - fade - 1, 0] == 1
     assert 0.25 < float(joined[sample_rate - fade // 2, 0]) < 1
     assert joined[-1, 0] == 0.25
+
+
+def test_extract_file_perfect_upload_writes_single_file(tmp_path: Path, monkeypatch):
+    sample_rate = 16000
+    vocal = sine(sample_rate, 440.0, seconds=1.2, amplitude=0.5)
+    side = sine(sample_rate, 2000.0, seconds=1.2, amplitude=0.4)
+    source = tmp_path / "song.wav"
+    write_audio(source, np.column_stack((vocal + side, vocal - side)), sample_rate)
+    monkeypatch.setattr(
+        "vocal_extractor.pipeline.vocal_slice_ranges",
+        lambda _audio, _sr: [(0, sample_rate // 2), (sample_rate // 2, sample_rate)],
+    )
+
+    out = tmp_path / "perfect.wav"
+    result = extract_file(source, out, instrumental_path=tmp_path / "inst.wav")
+
+    assert result.vocal_parts == (out,)
+    assert result.vocals_joined is None
+    assert out.is_file()
+    assert not (tmp_path / "perfect_01.wav").exists()
+    assert not (tmp_path / "perfect_joined.wav").exists()
+    assert result.instrumental_parts == (tmp_path / "inst.wav",)
